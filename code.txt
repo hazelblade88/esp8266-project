@@ -1,0 +1,87 @@
+SMART BATTERY MONITORING WITH ESP8266
+
+#include <ESP8266WiFi.h>
+const float maxBatteryVoltage = 14.0;
+const float minBatteryVoltage = 11.59;
+const float voltageDividerRatio = 4.75;
+
+WiFiServer server(80);
+
+void setup() {
+  Serial.begin(9600);
+  WiFi.softAP("BatteryMonitor", "12345678");
+  Serial.println("Access Point started");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.softAPIP());
+  server.begin();
+}
+
+float readBatteryVoltage() {
+  int analogValue = analogRead(A0);
+  float voltage = (analogValue / 1023.0) * 3.3 * voltageDividerRatio;
+  Serial.print("Analog: "); Serial.print(analogValue);
+  Serial.print(" | Voltage: "); Serial.println(voltage);
+  return voltage;
+}
+
+int getBatteryPercentage(float voltage) {
+  if (voltage >= maxBatteryVoltage) return 100;
+  if (voltage <= minBatteryVoltage) return 0;
+  return (int)(((voltage - minBatteryVoltage) / (maxBatteryVoltage - minBatteryVoltage)) * 100);
+}
+
+void loop() {
+  WiFiClient client = server.available();
+  if (client) {
+    Serial.println("Client Connected");
+
+    // Wait for request
+    while (client.connected() && !client.available()) delay(1);
+    while (client.available()) client.read(); // Clear input
+
+    float voltage = readBatteryVoltage();
+    int percent = getBatteryPercentage(voltage);
+    int levelWidth = map(percent, 0, 100, 0, 100); // Full width (100%)
+    String levelColor = (percent > 75) ? "green" : (percent > 40) ? "yellow" : "red";
+
+    String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'>";
+    html += "<meta name='viewport' content='width=device-width, initial-scale=1'>";
+    html += "<meta http-equiv='refresh' content='10'>";
+    html += "<style>";
+    html += "body { font-family: 'Arial', sans-serif; background-color: #f4f4f4; color: #333; margin: 0; padding: 0; text-align: center; }";
+    html += ".container { max-width: 600px; margin: 30px auto; background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); }";
+    html += ".battery-status { font-size: 18px; color: #666; margin: 20px 0; }";
+    html += ".battery { width: 100%; height: 25px; background: #ddd; border-radius: 5px; position: relative; }";
+    html += ".battery::after { content: ''; width: 10px; height: 15px; background: #333; position: absolute; top: 5px; right: -12px; border-radius: 2px; }";
+    html += ".level { height: 100%; border-radius: 5px; transition: width 0.3s ease-in-out; }";
+    html += ".level.green { background-color: #4CAF50; }";
+    html += ".level.yellow { background-color: #FFC107; }";
+    html += ".level.red { background-color: #F44336; }";
+    html += ".percent { font-size: 32px; color: #333; font-weight: bold; margin: 20px 0; }";
+    html += ".voltage { font-size: 20px; color: #777; }";
+    html += "h1 { font-size: 36px; color: #333; margin-bottom: 20px; }";
+    html += ".footer { font-size: 14px; color: #888; margin-top: 20px; }";
+    html += "@media (max-width: 600px) { body { font-size: 14px; } .container { padding: 15px; } .percent { font-size: 28px; } }";
+    html += "</style></head><body>";
+
+    html += "<div class='container'>";
+    html += "<h1>Battery Monitor</h1>";
+    html += "<div class='battery-status'>Battery Status:</div>";
+    html += "<div class='battery'><div class='level " + levelColor + "' style='width:" + String(levelWidth) + "%;'></div></div>";
+    html += "<div class='percent'>" + String(percent) + "%</div>";
+    html += "<div class='voltage'>" + String(voltage, 2) + " V</div>";
+    html += "</div>";
+
+    html += "<div class='footer'>Battery Monitor - ESP8266</div>";
+    html += "</body></html>";
+
+    client.println("HTTP/1.1 200 OK");
+    client.println("Content-Type: text/html");
+    client.println("Connection: close");
+    client.println();
+    client.print(html);
+    client.stop();
+    Serial.println("Client Served");
+  }
+}
+
